@@ -4,6 +4,7 @@ pragma solidity ^0.8.26;
 import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import "@openzeppelin/contracts/token/ERC721/extensions/ERC721Enumerable.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
+import "@openzeppelin/contracts/token/ERC721/extensions/IERC721Metadata.sol";
 
 
 // NFT Contract: ERC721 with owner minting, enumerable for listing owned tokens (ERC20-like feature for enumeration)
@@ -46,7 +47,5 @@ contract  ZFTNFT is ERC721, ERC721Enumerable, Ownable {
     {
         return super.supportsInterface(interfaceId);
     }
-
-    // Additional ERC20-like features: totalSupply (from Enumerable)
-    // Note: ERC721 doesn't have decimals, but since it's NFT, not applicable.
+ 
 }
