@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity ^0.8.30;
 
 import "@openzeppelin/contracts/access/Ownable.sol";
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
 interface IZeussICO {
     function getCurrentPrice() external view returns (uint256);
 }
 
-contract ZFurge_Swap is Ownable {
+contract ZForge_Swap is Ownable, ReentrancyGuard {
     IERC20 public ZFTAddress;
     IERC20 public ZFXAddress;
     IERC20 public ZFGAddress;
@@ -84,7 +86,7 @@ contract ZFurge_Swap is Ownable {
         TokenType fromToken,
         TokenType toToken,
         uint256 _amount
-    ) external {
+    ) external nonReentrant{
         require(_amount > 0, "Amount must be greater than zero");
         require(fromToken != toToken, "Cannot swap same token");
 
@@ -108,9 +110,9 @@ contract ZFurge_Swap is Ownable {
         }
 
         // Transfer 'from' tokens from user to contract
-        fromIERC20.transferFrom(msg.sender, address(this), _amount);
+        require(fromIERC20.transferFrom(msg.sender, address(this), _amount), "TransferFrom failed");
          
-        // Calculate amount in USD terms
+       // Calculate amount in USD terms
         uint256 amountInUSD = (_amount * getTokenPrice(fromToken)) / (10**18);
         uint256 toAmount = (amountInUSD * (10**18)) / getTokenPrice(toToken);
         
@@ -119,9 +121,9 @@ contract ZFurge_Swap is Ownable {
         uint256 finalAmount = toAmount - feeAmount;
 
         // Transfer the token to the user
-        toIERC20.transfer(msg.sender, finalAmount);
+        require(toIERC20.transfer(msg.sender, finalAmount), "Transfer to user failed");
         // Transfer fee to owner
-        toIERC20.transfer(owner(), feeAmount);
+        require(toIERC20.transfer(owner(), feeAmount), "Transfer fee failed");
     }
 
     // Add this function inside your contract
@@ -130,7 +132,7 @@ contract ZFurge_Swap is Ownable {
         TokenType fromToken,
         TokenType toToken,
         uint256 _amount
-    ) external view returns (uint256) {
+    ) public view returns (uint256) {
         require(_amount > 0, "Amount must be greater than zero");
         require(fromToken != toToken, "Tokens must be different");
 
@@ -146,19 +148,35 @@ contract ZFurge_Swap is Ownable {
         return finalAmount;
     }
 
-    // Swap ZFG to USDT (Stablecoin)
-    function swapZFGToUSDT(uint256 _amount) external {
-        require(_amount > 0, "Amount must be greater than zero");
-        ZFGAddress.transferFrom(msg.sender, address(this), _amount);
 
-        uint256 usdtAmount = (_amount * getTokenPrice(TokenType.ZFG)) /
-            (10**18);
+
+    // Swap ZFG to USDT (Stablecoin)
+    function swapZFGToUSDT(uint256 _amount) external nonReentrant{
+        require(_amount > 0, "Amount must be greater than zero");
+        require(ZFGAddress.transferFrom(msg.sender, address(this), _amount), "TransferFrom failed");
+
+        uint256 usdtAmount = (_amount * calculateZFGToUSDTAmount(_amount))  ;
         uint256 feeUSDT = (usdtAmount * feePercent) / 100;
         uint256 finalUSDT = usdtAmount - feeUSDT;
 
-        USDTAddress.transfer(msg.sender, finalUSDT);
-        USDTAddress.transfer(owner(), feeUSDT);
+        require(USDTAddress.transfer(msg.sender, finalUSDT), "Transfer to user failed");
+        require(USDTAddress.transfer(owner(), feeUSDT), "Transfer fee failed");
     }
+    
+    function calculateZFGToUSDTAmount(
+        uint256 _ZFGamount
+    ) public view returns (uint256) {
+        require(_ZFGamount > 0, "Amount must be greater than zero");
+        // Calculate the equivalent amount in the target token
+        uint256 amountInUSD =  (_ZFGamount * ZFGPrice()) / (10**18);
+         
+        // Deduct fee
+        uint256 feeAmount = (amountInUSD * feePercent) / 100;
+        uint256 finalAmount = amountInUSD - feeAmount;
+
+        return finalAmount;
+    }
+
 
     // Function to calculate tokens after deducting fee
     function calculateTokensAfterFee(TokenType token, uint256 _amount)
@@ -192,11 +210,11 @@ contract ZFurge_Swap is Ownable {
     }
 
     // Owner functions to update addresses
-    function updateZFTAddress(address _ZFTAddress) external onlyOwner {
+    function updateZFTAddress(address _ZFTAddress) external nonReentrant onlyOwner {
         ZFTAddress = IERC20(_ZFTAddress);
     }
 
-    function updateZFXAddress(address _ZFXAddress) external onlyOwner {
+    function updateZFXAddress(address _ZFXAddress) external nonReentrant onlyOwner {
         ZFXAddress = IERC20(_ZFXAddress);
     }
 
@@ -209,11 +227,10 @@ contract ZFurge_Swap is Ownable {
     }
 
     // Owner withdraw functions
-    function withdrawToken(address _tokenAddress) external onlyOwner {
-        IERC20(_tokenAddress).transfer(
-            owner(),
-            IERC20(_tokenAddress).balanceOf(address(this))
-        );
+    function withdrawToken(address _tokenAddress) external nonReentrant onlyOwner {
+        IERC20 token = IERC20(_tokenAddress);
+        uint256 balance = token.balanceOf(address(this));
+        require(token.transfer(owner(), balance), "Withdraw transfer failed");
     }
 
     function withdrawETH() external onlyOwner {
